@@ -502,7 +502,7 @@ function agInconsistencias(dados) {
   if (dup.length) out.push({ tipo: 'duplicados', n: dup.length, txt: dup.length + ' possível(is) duplicado(s) (mesma data, valor, conta e descrição): ' + dup.slice(0, 3).map(function (l) { return (l.descricao || 'sem descrição') + ' ' + agBrl(l.valor) + ' em ' + agDataBR(l.data); }).join('; ') + '.' });
   var semCat = ls.filter(function (l) { return !l.categoriaId || !agCatId(dados, l.categoriaId); });
   if (semCat.length) out.push({ tipo: 'sem_categoria', n: semCat.length, txt: semCat.length + ' lançamento(s) sem categoria: ' + semCat.slice(0, 3).map(function (l) { return (l.descricao || 'sem descrição') + ' ' + agBrl(l.valor); }).join('; ') + '.' });
-  var fut = ls.filter(function (l) { return l.data > hoje; }); if (fut.length) out.push({ tipo: 'futuros', n: fut.length, txt: fut.length + ' lançamento(s) com data futura: ' + fut.slice(0, 3).map(function (l) { return (l.descricao || 'sem descrição') + ' em ' + agDataBR(l.data); }).join('; ') + '.' });
+  var fut = ls.filter(function (l) { return l.data > hoje && !l.serie; }); if (fut.length) out.push({ tipo: 'futuros', n: fut.length, txt: fut.length + ' lançamento(s) com data futura: ' + fut.slice(0, 3).map(function (l) { return (l.descricao || 'sem descrição') + ' em ' + agDataBR(l.data); }).join('; ') + '.' });
   var um = ls.filter(function (l) { return l.valor === 1; }); if (um.length) out.push({ tipo: 'valor_um', n: um.length, txt: um.length + ' lançamento(s) de exatamente R$ 1,00 (pode ser valor digitado errado): ' + um.slice(0, 3).map(function (l) { return (l.descricao || 'sem descrição') + ' em ' + agDataBR(l.data); }).join('; ') + '.' });
   var porCat = {}; ls.forEach(function (l) { if (l.tipo === 'despesa' && l.categoriaId) (porCat[l.categoriaId] = porCat[l.categoriaId] || []).push(l); });
   var alt = []; Object.keys(porCat).forEach(function (k) { var v = porCat[k]; if (v.length < 5) return; var ord = v.map(function (x) { return x.valor; }).sort(function (a, b) { return a - b; }), med = ord[Math.floor(ord.length / 2)]; v.forEach(function (l) { if (med > 0 && l.valor >= med * 8 && l.valor >= 200) alt.push(l); }); });
@@ -515,6 +515,78 @@ function agRespondeGasto(dados, tipoC, catF, per) {
   var lsq = agLancEm(dados, per.de, per.ate).filter(function (l) { return l.tipo === tipoC && (!catF || catF.ids.indexOf(l.categoriaId) >= 0); });
   var soma = Math.round(lsq.reduce(function (a, l) { return a + l.valor; }, 0) * 100) / 100;
   return (tipoC === 'receita' ? 'Você recebeu ' : 'Você gastou ') + agBrl(soma) + (catF ? ' com ' + catF.nome.toLowerCase() : '') + ' ' + per.rotulo + ' (' + lsq.length + ' lançamento' + (lsq.length === 1 ? '' : 's') + ').';
+}
+
+/* ---------- PARCELAMENTO ---------- */
+var AG_PARC_VAL = '(?:r\\$\\s*)?\\d[\\d.,]*(?:\\s*(?:k\\b|mil\\b|milh(?:ao|ão|oes|ões)\\b))?(?:\\s*reais)?';
+var AG_PARC_MAX = 48;
+// Detecta pagamento parcelado e devolve { n, modo: 'parcela'|'total', suposicao, texto (sem os termos de parcelamento), inicio: {mes}|{iso}|{proximo} }
+function agParseParcelas(texto) {
+  var t = String(texto || ''), m, par = null, V = AG_PARC_VAL;
+  function re(src) { return new RegExp(src, 'i'); }
+  var M = null;
+  if ((m = t.match(re('\\b(\\d{1,2})\\s*(?:x|vezes)\\s*(?:de\\s+)?(' + V + ')')))) { par = { n: +m[1], modo: 'parcela', suposicao: false }; M = [m.index, m[0].length, m[2]]; }
+  else if ((m = t.match(re('\\b(\\d{1,2})\\s*(?:parcelas?|presta[cç](?:ao|ão|oes|ões))\\s*(?:de\\s+)?(' + V + ')')))) { par = { n: +m[1], modo: 'parcela', suposicao: false }; M = [m.index, m[0].length, m[2]]; }
+  else if ((m = t.match(re('(' + V + ')\\s*(?:por\\s+m[eê]s\\s+)?(?:durante|por)\\s+(\\d{1,2})\\s*meses')))) { par = { n: +m[2], modo: 'parcela', suposicao: false }; M = [m.index, m[0].length, m[1]]; }
+  else if ((m = t.match(re('(' + V + ')\\s*(?:parcelad[oa]s?\\s+)?(?:em|dividid[oa]s?\\s+em)\\s+(\\d{1,2})\\s*(?:x\\b|vezes|parcelas?|presta[cç](?:ao|ão|oes|ões))?')))) { par = { n: +m[2], modo: 'total', suposicao: false }; M = [m.index, m[0].length, m[1]]; }
+  else if ((m = t.match(re('(' + V + ')\\s+(\\d{1,2})\\s*x\\b')))) { par = { n: +m[2], modo: 'parcela', suposicao: true }; M = [m.index, m[0].length, m[1]]; }
+  else if ((m = t.match(re('\\b(?:parcelad[oa]s?\\s+em|dividid[oa]s?\\s+em|em)\\s+(\\d{1,2})\\s*(?:x\\b|vezes|parcelas?)(?:\\s+(?:sem juros|no cart[aã]o|no cr[eé]dito|no boleto))?|\\b(\\d{1,2})\\s*x\\s+(?:sem juros|no cart[aã]o|no cr[eé]dito|no boleto)')))) { par = { n: +(m[1] || m[2]), modo: 'total', suposicao: false }; M = [m.index, m[0].length, '']; }
+  else if ((m = t.match(re('\\b(?:parcelad[oa]s?|dividid[oa]s?)\\s+em\\s+(\\d{1,2})\\b')))) { par = { n: +m[1], modo: 'total', suposicao: false }; M = [m.index, m[0].length, '']; }
+  if (!par) return null;
+  var sem = t.slice(0, M[0]) + ' ' + M[2] + ' ' + t.slice(M[0] + M[1]);
+  sem = sem.replace(/\s+(?:sem juros|no cart[aã]o(?: de cr[eé]dito)?|no cr[eé]dito)\b/ig, ' ');
+  // início: "começando em março", "a partir de 15/12", "mês que vem"
+  var mi = sem.match(/\b(?:come[cç]ando|iniciando|inicio|in[ií]cio|a partir)\s*(?:em|no|na|de|do|da|para)?\s*(?:dia\s+)?([a-zçãé]+|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s+que\s+vem)?/i);
+  if (mi) {
+    var w = agNorm(mi[1]);
+    if (AG_MESES[w]) par.inicio = { mes: AG_MESES[w] };
+    else if (/^\d{1,2}\/\d{1,2}/.test(w)) par.inicio = { dm: w };
+    else if (w === 'mes' || w === 'proximo') par.inicio = { proximo: true };
+    if (par.inicio) sem = sem.replace(mi[0], ' ');
+  }
+  if (!par.inicio && /\b(?:m[eê]s que vem|pr[oó]ximo m[eê]s)\b/i.test(sem)) { par.inicio = { proximo: true }; sem = sem.replace(/\b(?:no |para o |a partir do )?(?:m[eê]s que vem|pr[oó]ximo m[eê]s)\b/i, ' '); }
+  par.texto = sem.replace(/\s+/g, ' ').trim();
+  return par;
+}
+function agSomaMes(iso, n) {   // mesmo dia n meses depois; se o dia não existe, último dia do mês
+  var a = Number(iso.slice(0, 4)), mm = Number(iso.slice(5, 7)) - 1 + n, dia = Number(iso.slice(8, 10));
+  a += Math.floor(mm / 12); mm = ((mm % 12) + 12) % 12;
+  var ym = a + '-' + agArr2(mm + 1), dim = agDiasNoMes(ym);
+  return ym + '-' + agArr2(Math.min(dia, dim));
+}
+function agDataInicioParcelas(par, base, hoje) {   // base = data informada (ou hoje)
+  var dia = Number(base.slice(8, 10)), a = Number(base.slice(0, 4)), mb = Number(base.slice(5, 7));
+  if (!par.inicio) return base;
+  if (par.inicio.proximo) return agSomaMes(base, 1);
+  if (par.inicio.mes) { var ano = par.inicio.mes >= mb ? a : a + 1, ym = ano + '-' + agArr2(par.inicio.mes); return ym + '-' + agArr2(Math.min(dia, agDiasNoMes(ym))); }
+  if (par.inicio.dm) { var d = par.inicio.dm.split('/'), an = d[2] ? (d[2].length === 2 ? 2000 + Number(d[2]) : Number(d[2])) : a, mo = Number(d[1]), dd = Number(d[0]); if (mo >= 1 && mo <= 12 && dd >= 1) { var ym2 = an + '-' + agArr2(mo); return ym2 + '-' + agArr2(Math.min(dd, agDiasNoMes(ym2))); } }
+  return base;
+}
+// valores das parcelas: sobra de centavos vai para a primeira; a soma é sempre igual ao total
+function agValoresParcelas(valor, n, modo) {
+  var c = Math.round(valor * 100), vals = [], i;
+  if (modo === 'parcela') { for (i = 0; i < n; i++) vals.push(c / 100); return { valores: vals, total: Math.round(c * n) / 100 }; }
+  var base = Math.floor(c / n), resto = c - base * n;
+  for (i = 0; i < n; i++) vals.push((base + (i === 0 ? resto : 0)) / 100);
+  return { valores: vals, total: c / 100 };
+}
+function agDataCompleta(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : ''; }
+// monta as N ações de lançamento + a resposta ao usuário
+function agMontaParcelamento(par, lan, descBase, tokensDesc, catNome, dados, extraTxt) {
+  var vp = agValoresParcelas(lan.valor, par.n, par.modo), ini = agDataInicioParcelas(par, lan.data, dados.hoje), acoes = [], i, linhas = [];
+  for (i = 0; i < par.n; i++) {
+    var dt = agSomaMes(ini, i), d = { tipo: lan.tipo, valor: vp.valores[i], data: dt, contaId: lan.contaId, categoriaId: lan.categoriaId, descricao: descBase + ' (' + (i + 1) + '/' + par.n + ')', parcela: (i + 1) + '/' + par.n };
+    acoes.push({ op: 'lancar', dados: d, ultimo: i === par.n - 1 ? { descricao: descBase + ' (' + par.n + '/' + par.n + ')', chaveDesc: (tokensDesc || []).slice(0, 3).join(' '), resumo: 'parcelamento de ' + agBrl(vp.total) + ' em ' + par.n + 'x' } : undefined });
+    linhas.push(' • ' + (i + 1) + '/' + par.n + ' – ' + agDataCompleta(dt) + (vp.valores[i] !== vp.valores[1] && par.n > 1 && modoDifere(vp.valores) ? ' – ' + agBrl(vp.valores[i]) : ''));
+  }
+  function modoDifere(v) { return v[0] !== v[v.length - 1]; }
+  var iguais = !modoDifere(vp.valores);
+  var cab = 'Pronto! Lancei ' + par.n + ' parcelas' + (iguais ? ' de ' + agBrl(vp.valores[0]) : '') + ' (total ' + agBrl(vp.total) + '):';
+  var txt = cab + '\n' + linhas.join('\n') + (iguais ? '' : '\n(a sobra de centavos ficou na 1ª parcela)') + ' \n' + (agNorm(catNome || '') === agNorm(descBase) ? 'Categoria: ' + catNome : descBase + (catNome ? ' · ' + catNome : '')) + '.';
+  if (par.suposicao) txt += '\nConsiderei ' + agBrl(lan.valor) + ' como o valor de cada parcela; se era o total, diga "desfazer" e escreva "' + agBrl(lan.valor) + ' em ' + par.n + 'x".';
+  if (extraTxt) txt += '\n' + extraTxt;
+  txt += '\nSe errei, diga "desfazer" (desfaz todas as parcelas).';
+  return { acoes: acoes, resposta: txt.replace(/ \n/g, '\n') };
 }
 
 /* ---------- o turno de conversa ---------- */
@@ -686,6 +758,20 @@ function agTurno(estado, texto, dados) {
     return finaliza(agRespondeGasto(dados, tipoC, catF, per), 'analisando', AG_SUGESTOES);
   }
 
+  /* 4b) excluir um parcelamento inteiro */
+  if (/\b(exclu\w*|apag\w*|remov\w*|cancel\w*|delet\w*)\b/.test(t) && /\b(parcela|parcelas|parcelamento|parcelado)\b/.test(t)) {
+    if (!perm.excluir) return finaliza('Você desativou minha permissão de excluir lançamentos. Dá para reativar em Opções › Rumi.', 'problema');
+    var series = {}; (dados.lancamentos || []).forEach(function (l) { if (l.serie) (series[l.serie] = series[l.serie] || []).push(l); });
+    var chaves = Object.keys(series), stopP = { excluir: 1, exclua: 1, apagar: 1, apague: 1, remover: 1, remova: 1, cancelar: 1, cancele: 1, parcela: 1, parcelas: 1, parcelamento: 1, parcelado: 1, todas: 1, todos: 1, inteiro: 1, inteira: 1, serie: 1, minha: 1, meu: 1 };
+    var pal = tk.filter(function (w) { return w.length > 2 && !AG_STOP[w] && !stopP[w]; });
+    var cand = chaves.filter(function (k) { var nome = agNorm(series[k][0].descricao.replace(/\s*\(\d+\/\d+\)\s*$/, '')); return !pal.length || pal.some(function (w) { return nome.indexOf(w) >= 0; }); });
+    if (!chaves.length) return finaliza('Não encontrei nenhum parcelamento registrado.', 'problema');
+    if (cand.length === 0) return finaliza('Não achei um parcelamento com esse nome. Os que existem: ' + chaves.map(function (k) { return series[k][0].descricao.replace(/\s*\(\d+\/\d+\)\s*$/, ''); }).join(', ') + '.', 'problema');
+    if (cand.length > 1) return finaliza('Encontrei mais de um parcelamento: ' + cand.map(function (k) { return series[k][0].descricao.replace(/\s*\(\d+\/\d+\)\s*$/, ''); }).join(', ') + '. Qual devo excluir? Diga, por exemplo, "excluir parcelas da ' + series[cand[0]][0].descricao.replace(/\s*\(\d+\/\d+\)\s*$/, '').toLowerCase() + '".', 'espera');
+    var sr = series[cand[0]].slice().sort(function (a, b) { return a.data < b.data ? -1 : 1; }), totalS = sr.reduce(function (a, l) { return a + l.valor; }, 0);
+    estado.pendente = { tipo: 'confirmar', acoes: sr.map(function (l) { return { op: 'excluir', id: l.id }; }), respostaOk: 'Excluí as ' + sr.length + ' parcelas de ' + sr[0].descricao.replace(/\s*\(\d+\/\d+\)\s*$/, '') + '. Se foi engano, diga "desfazer".', expira: dados.expira };
+    return finaliza('Vou excluir as ' + sr.length + ' parcelas de ' + sr[0].descricao.replace(/\s*\(\d+\/\d+\)\s*$/, '') + ' (total ' + agBrl(Math.round(totalS * 100) / 100) + ', de ' + agDataCompleta(sr[0].data) + ' a ' + agDataCompleta(sr[sr.length - 1].data) + '). Confirma? (sim/não)', 'identificando', ['Sim', 'Não']);
+  }
   /* 5) alterar / excluir */
   var vAlt = /^(altere|alterar|altera|mude|muda|mudar|corrija|corrigir|troque|trocar|atualize|atualizar|edite|editar|modifique)\b/.test(t), vExc = /^(exclua|excluir|apague|apagar|remova|remover|delete|deletar|tire|retire)\b/.test(t);
   if ((vAlt || vExc) && !/^(apague|exclua|remova|delete).*(memoria|conversa|historico)/.test(t)) {
@@ -729,8 +815,13 @@ function agTurno(estado, texto, dados) {
   }
 
   /* 7) lançamento (gastei / recebi / "almoço 45") */
-  var L = agParseLancamento(orig, dados);
-  var ehLanc = L.valor && (L.temVerbo || (L.tipo && L.ntk <= 7 && !/\?/.test(orig)) || /^[+-]/.test(tk[0] || ''));
+  var PAR = agParseParcelas(orig);
+  if (PAR && PAR.n > AG_PARC_MAX) return finaliza('Parcelamento em ' + PAR.n + 'x passa do limite de ' + AG_PARC_MAX + ' parcelas. Confira o número de parcelas.', 'problema');
+  if (PAR && PAR.n < 1) PAR = null;
+  var L = agParseLancamento(PAR ? PAR.texto : orig, dados);
+  if (PAR && !L.tipo && L.valor) L = agParseLancamento('gastei ' + PAR.texto, dados);   // compra parcelada sem verbo: assume despesa
+  if (PAR && PAR.n === 1) PAR = null;   // "1x" é à vista
+  var ehLanc = L.valor && (PAR || L.temVerbo || (L.tipo && L.ntk <= 7 && !/\?/.test(orig)) || /^[+-]/.test(tk[0] || ''));
   var ehNotificacao = L.valor && /(compra aprovada|compra no cartao|pix (enviado|recebido)|transferencia (enviada|recebida)|pagamento (de|da|do|realizado|efetuado)|debito|voce (pagou|recebeu|transferiu))|\bcompra\b.*r\$/.test(t);
   if (ehNotificacao) { L = agParseNotificacao(orig, dados) || L; ehLanc = !!L.valor; }
   if (ehLanc) {
@@ -743,12 +834,17 @@ function agTurno(estado, texto, dados) {
       estado.pendente = { tipo: 'confirmar_valor', texto: orig, valor: L.valor, expira: dados.expira };
       return finaliza('Entendi o valor ' + agBrl(L.valor) + ' (' + (L.motivoValor || 'o formato é ambíguo') + '). Está certo? (sim/não)', 'identificando', ['Sim', 'Não']);
     }
-    if (L.data > dados.hoje) return finaliza('Essa data está no futuro. Para compromissos futuros use a Agenda; para registrar, diga a data do gasto.', 'problema');
-    if (!L.categoria) { estado.pendente = { tipo: 'perguntar', falta: 'categoria', slots: { tipo: L.tipo, valor: L.valor, data: L.data, descricao: L.descricao, contaId: L.conta.conta.id, tokensDesc: L.tokensDesc, origem: dados.origem }, expira: dados.expira };
+    if (L.data > dados.hoje && !PAR) return finaliza('Essa data está no futuro. Para compromissos futuros use a Agenda; para registrar, diga a data do gasto.', 'problema');
+    if (!L.categoria) { estado.pendente = { tipo: 'perguntar', falta: 'categoria', slots: { tipo: L.tipo, valor: L.valor, data: L.data, descricao: L.descricao, contaId: L.conta.conta.id, tokensDesc: L.tokensDesc, origem: dados.origem, parcelas: PAR ? { n: PAR.n, modo: PAR.modo, suposicao: PAR.suposicao, inicio: PAR.inicio || null } : null }, expira: dados.expira };
       var opcoes = (dados.categorias || []).filter(function (c) { return !c.arquivada && c.tipo === L.tipo; }).map(function (c) { return c.nome; });
       return finaliza('Entendi ' + (L.tipo === 'despesa' ? 'uma despesa' : 'uma receita') + ' de ' + agBrl(L.valor) + (L.descricao ? ' (' + L.descricao + ')' : '') + '. Em qual categoria registro?', 'espera', opcoes.slice(0, 8)); }
     var lan = { tipo: L.tipo, valor: L.valor, data: L.data, contaId: L.conta.conta.id, categoriaId: L.categoria.cat.id, descricao: L.descricao || L.categoria.cat.nome };
     var ap2 = L.tokensDesc.length && L.categoria.origem !== 'memoria' ? [{ tipo: 'desc', chave: L.tokensDesc.slice(0, 3).join(' '), conteudo: L.categoria.cat.nome }] : (L.tokensDesc.length ? [{ tipo: 'desc', chave: L.tokensDesc.slice(0, 3).join(' '), conteudo: L.categoria.cat.nome }] : []);
+    if (PAR) {   // compra parcelada: uma ação de lançamento por parcela (mesmo grupo, desfazem juntas)
+      var mp = agMontaParcelamento(PAR, lan, lan.descricao, L.tokensDesc, L.categoria.cat.nome, dados, (L.tipo === 'despesa' && !L.temVerbo ? 'Registrei como despesa.' : ''));
+      out.acoes = mp.acoes.concat(ap2.length ? [{ op: 'aprender', itens: ap2 }] : []);
+      return finaliza(mp.resposta, 'confirmando');
+    }
     var txt = agRespostaLanc(lan, L.categoria.cat, L.conta.conta);
     var resumoUlt = (L.tipo === 'despesa' ? 'despesa' : 'receita') + ' de ' + agBrl(L.valor) + (L.descricao ? ' (' + L.descricao + ')' : '');
     var cont = { op: 'lancar', dados: lan, ultimo: { descricao: lan.descricao, chaveDesc: L.tokensDesc.slice(0, 3).join(' '), resumo: resumoUlt } };
@@ -821,6 +917,7 @@ function agFechaLanc(s, cat, dados) {
   var conta = (dados.contas || []).filter(function (c) { return c.id === s.contaId; })[0] || (dados.contas || [])[0];
   var lan = { tipo: s.tipo, valor: s.valor, data: s.data, contaId: conta.id, categoriaId: cat.id, descricao: s.descricao || cat.nome };
   var chave = (s.tokensDesc || []).slice(0, 3).join(' ');
+  if (s.parcelas) { var mpp = agMontaParcelamento(s.parcelas, lan, lan.descricao, s.tokensDesc, cat.nome, dados, ''); if (chave) mpp.acoes.push({ op: 'aprender', itens: [{ tipo: 'desc', chave: chave, conteudo: cat.nome }] }); return { resposta: mpp.resposta, acoes: mpp.acoes, humor: 'confirmando' }; }
   var acoes = [{ op: 'lancar', dados: lan, ultimo: { descricao: lan.descricao, chaveDesc: chave, resumo: (s.tipo === 'despesa' ? 'despesa' : 'receita') + ' de ' + agBrl(s.valor) } }];
   if (chave) acoes.push({ op: 'aprender', itens: [{ tipo: 'desc', chave: chave, conteudo: cat.nome }] });
   return { resposta: agRespostaLanc(lan, cat, conta) + (chave ? ' Vou lembrar que "' + chave + '" é ' + cat.nome + '.' : ''), acoes: acoes, humor: 'confirmando' };

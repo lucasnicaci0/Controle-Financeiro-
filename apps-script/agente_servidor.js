@@ -49,7 +49,7 @@ function agAudita_(email, canal, grupo, op, alvo, antes, depois, resumo, msgId) 
   acrescentar_('AgenteAuditoria', [reg]);
   return reg;
 }
-function agLancObj_(r) { return { Id: r.Id, Data: String(r.Data), Tipo: r.Tipo, Valor: Number(r.Valor), ContaId: r.ContaId, CategoriaId: r.CategoriaId, Descricao: r.Descricao, Chave: r.Chave || '', Tags: r.Tags || '' }; }
+function agLancObj_(r) { return { Id: r.Id, Data: String(r.Data), Tipo: r.Tipo, Valor: Number(r.Valor), ContaId: r.ContaId, CategoriaId: r.CategoriaId, Descricao: r.Descricao, Chave: r.Chave || '', Tags: r.Tags || '', Serie: r.Serie || '', Parcela: r.Parcela || '' }; }
 function agAchaLanc_(email, id) { return doUsuario_('Lancamentos', email).filter(function (x) { return x.Id === String(id || ''); })[0]; }
 
 // Executa uma ação do núcleo. Devolve { resumo, lancId } ou lança erro.
@@ -63,6 +63,7 @@ function agExecuta_(u, cfg, a, ctx) {
     if (doUsuario_('Lancamentos', email).length >= CONFIG.MAX_LANCAMENTOS_POR_USUARIO) throw erro_('limite', 'Limite de lançamentos atingido.');
     var campos = validarLanc_(email, a.dados);
     campos.Chave = chave; campos.Descricao = campos.Descricao || '';
+    if (a.dados.parcela) { if (!/^\d{1,2}\/\d{1,2}$/.test(String(a.dados.parcela))) throw erro_('parcela_invalida', 'Parcela inválida.'); campos.Serie = ctx.grupo; campos.Parcela = String(a.dados.parcela); }   // todas as parcelas da mesma mensagem formam uma série
     var novo = upsert_('Lancamentos', email, '', campos);
     if (Number(novo.Valor) !== Math.round(Number(a.dados.valor) * 100) / 100) { excluirPorId_('Lancamentos', email, novo.Id); throw erro_('divergencia', 'O valor gravado não confere com o valor entendido; nada foi registrado.'); }
     agAudita_(email, ctx.canal, ctx.grupo, 'criar', novo.Id, null, agLancObj_(novo), (campos.Tipo === 'despesa' ? 'Despesa ' : 'Receita ') + brl_(campos.Valor) + ' — ' + campos.Descricao, ctx.msgId);

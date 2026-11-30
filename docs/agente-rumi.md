@@ -41,6 +41,14 @@ Além de lançar/consultar/alterar: abrir telas por comando ("abrir metas"), exp
 ## Tutorial de primeiro acesso
 10 passos (visão geral, navegação, painel, receitas/despesas, categorias, metas/planejamento, relatórios, configurações, WhatsApp — só se estiver disponível — e o Rumi), com destaque do elemento real, exemplo curto, barra de progresso, voltar/próximo/pausar/pular e botão "Perguntar ao Rumi". O progresso fica na aba `Onboarding`; quem concluiu ou pulou não vê de novo sozinho. Quem já tem 5 ou mais lançamentos não recebe o tutorial automático; pode iniciá-lo em Opções ou dizendo "iniciar tutorial".
 
+## Parcelamento
+Mensagens com `4x de 350`, `4 parcelas de 350`, `1.400 em 4x`, `parcelado em 3x`, `10x sem juros`, `350 por mês durante 4 meses` geram **uma ação de lançamento por parcela** (todas ou nenhuma), nunca um lançamento único.
+- **Valor:** "N x de V" = V é a parcela (total N×V); "V em N x" = V é o total, dividido em N; a sobra de centavos vai para a 1ª parcela (1.000 em 3x → 333,34 + 333,33 + 333,33). `350 4x` (sem "de"/"em") assume parcela e avisa.
+- **Datas:** parcela 1 na data informada (ou hoje; também `começando em março`, `a partir de 15/12`, `mês que vem`); as seguintes mês a mês no mesmo dia, usando o último dia quando o mês é menor (31/01 → 28/02 → 31/03) e virando o ano corretamente. No cartão, a fatura de cada parcela é a do ciclo da sua data.
+- **Série:** descrição `Geladeira (1/4)…(4/4)`, colunas novas `Serie` e `Parcela` em `Lancamentos`. Parcelas com data futura contam nos totais do mês delas, mas **não reduzem o saldo atual das contas** (são "previstas").
+- **Desfazer/excluir:** "desfazer" remove a série inteira; "excluir parcelas da geladeira" pede confirmação e apaga todas (também desfazível). Limite de 48 parcelas; 1x é à vista.
+- Testes: `teste_parcelas.js` (núcleo) e `teste_gs9.js` (persistência/saldo/desfazer).
+
 ## Memória e aprendizado (sem treinar modelo)
 O Rumi guarda, por usuário: como você chama cada gasto (“mercadinho” → Mercado), conta padrão, apelido. Aprende ao registrar, ao ser corrigido (“não, é lazer”) e ao ser ensinado (“quando eu disser pastelaria, é Restaurantes”). Tudo pode ser editado ou apagado em *O que o Rumi aprendeu*, e a memória pode ser desligada.
 

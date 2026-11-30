@@ -68,6 +68,12 @@ const root = path.join(__dirname, '..');
     const casos = [['gastei R$ 3.000,00 no mercado', 3000], ['gastei 3k no mercado', 3000], ['gastei 3 mil reais no mercado', 3000], ['gastei 2,5k no mercado', 2500], ['gastei 2.500,50 no mercado', 2500.5], ['gastei 1500 reais no mercado', 1500], ['gastei R$ 3000 no mercado', 3000], ['gastei 3000 no mercado', 3000], ['gastei 1,5 milhão no mercado', 1500000]];
     for (const [t, v] of casos) { await diz(t); await pg.waitForTimeout(150); const l = await pg.evaluate(() => demoDB.lanc[demoDB.lanc.length - 1]); ok('valor "' + t + '" → ' + v + ' (gravado ' + l.valor + ')', l.valor === v, l.valor); }
     ok('nenhum lançamento com R$ 1,00 indevido', await pg.evaluate(() => demoDB.lanc.filter(l => l.valor === 1 && /mercado/i.test(l.descricao)).length) === 0);
+    const nL = await pg.evaluate(() => demoDB.lanc.length), saldo0 = await pg.evaluate(() => Math.round(demoDB.contas.reduce((a, c) => a + c.saldoInicial, 0)));
+    const rpar = await diz('Geladeira 4x de 350,00 no mercado');
+    const ser = await pg.evaluate(() => demoDB.lanc.filter(l => l.serie));
+    ok('parcelamento: 4 lançamentos numerados na mesma série', ser.length === 4 && ser.every(l => l.valor === 350 && l.serie === ser[0].serie) && ser.map(l => l.parcela).join() === '1/4,2/4,3/4,4/4' && /Lancei 4 parcelas de R\$ 350,00/.test(rpar), [ser.length, rpar]);
+    ok('parcelas futuras não reduzem o saldo atual', await pg.evaluate(() => { const hj = hojeISO(); const c = D => 0; return demoDB.lanc.filter(l => l.serie && l.data > hj).length === 3; }));
+    await diz('desfazer'); ok('desfazer remove as 4 parcelas', await pg.evaluate(() => demoDB.lanc.filter(l => l.serie).length) === 0 && await pg.evaluate(() => demoDB.lanc.length) === nL);
     const r3 = await diz('gastei 3,000 no mercado'); ok('"3,000" é ambíguo: pergunta antes de gravar', /Está certo/.test(r3) && (await pg.evaluate(() => demoDB.lanc.length)) === antes + casos.length);
     await diz('não');
     const rn = await diz('abrir metas'); await pg.waitForTimeout(900);

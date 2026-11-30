@@ -36,7 +36,7 @@
     if (a.op === 'lancar') {
       if (!C.criar) throw new Error('A permissão de criar lançamentos está desativada.');
       const v = a.dados; if (!(v.valor > 0)) throw new Error('O valor deve ser maior que zero.');
-      const l = { id: D.id(), data: v.data, tipo: v.tipo, valor: v.valor, contaId: v.contaId, categoriaId: v.categoriaId || '', descricao: v.descricao || '', moeda: '', valorOrig: 0, cotacao: 0, tags: [] };
+      const l = { id: D.id(), data: v.data, tipo: v.tipo, valor: v.valor, contaId: v.contaId, categoriaId: v.categoriaId || '', descricao: v.descricao || '', moeda: '', valorOrig: 0, cotacao: 0, tags: [], serie: v.parcela ? ctx.grupo : '', parcela: v.parcela || '' };
       D.lanc.push(l); audita(A, ctx.grupo, 'criar', l.id, null, Object.assign({}, l), (v.tipo === 'despesa' ? 'Despesa ' : 'Receita ') + g.AgenteCore.brl(v.valor) + ' — ' + l.descricao);
       return { op: 'lancar', resumo: l.descricao, lancId: l.id, extra: a.ultimo };
     }

@@ -79,4 +79,34 @@ confere('sem permissão de criar, não cria', /desativou/.test(m.dados.resposta)
 R('agente_config_salvar', A, { criar: true });
 m = R('agente_mensagem', A, { texto: 'verificar meus dados', msgId: 'c11' });
 confere('verificação de dados responde sem alterar nada', m.ok && /Ainda não há lançamentos|não encontrei|ponto/i.test(m.dados.resposta), m.dados.resposta);
+console.log('Parcelamento: persistência, saldo, desfazer e exclusão da série');
+{
+  const hoje0 = new Date().toISOString().slice(0, 7), mesesL = [0, 1, 2, 3, 4, 5].map(k => { let a = +hoje0.slice(0, 4), m = +hoje0.slice(5) + k; while (m > 12) { m -= 12; a++; } return a + '-' + String(m).padStart(2, '0'); });
+  const todosL = () => [].concat(...mesesL.map(mes => R('listar_lancamentos', A, { mes }).dados));
+  const cats = R('listar_categorias', A).dados.filter(c => c.tipo === 'despesa'), catNome = cats[0].nome;
+  const contaId = R('listar_contas', A).dados[0].id;
+  const saldoAntes = R('listar_contas', A).dados[0].saldo, antes = todosL().length;
+  let m = R('agente_mensagem', A, { texto: 'Geladeira 4x de 350,00 em ' + catNome, msgId: 'p1' });
+  if (/categoria/i.test(m.dados.resposta)) m = R('agente_mensagem', A, { texto: catNome, msgId: 'p1b' });
+  const todos = todosL(), ser = todos.filter(l => l.serie);
+  confere('4 lançamentos gravados na mesma série, 350,00 cada', ser.length === 4 && ser.every(l => l.valor === 350 && l.serie === ser[0].serie) && todos.length === antes + 4, ser);
+  confere('descrição e parcela numeradas', ser.map(l => l.parcela).sort().join() === '1/4,2/4,3/4,4/4' && ser.every(l => /\(\d\/4\)$/.test(l.descricao)), ser.map(l => l.descricao));
+  confere('as 4 datas são mensais e distintas', new Set(ser.map(l => l.data.slice(0, 7))).size === 4);
+  confere('resposta lista as parcelas', /Lancei 4 parcelas de R\$ 350,00 \(total R\$ 1\.400,00\)/.test(m.dados.resposta), m.dados.resposta);
+  const futuras = ser.filter(l => l.data > new Date().toISOString().slice(0, 10)).length, saldoDepois = R('listar_contas', A).dados[0].saldo;
+  confere('saldo atual só desconta as parcelas já realizadas (futuras são previstas)', Math.round((saldoAntes - saldoDepois) * 100) / 100 === (4 - futuras) * 350, [saldoAntes, saldoDepois, futuras]);
+  let d = R('agente_mensagem', A, { texto: 'desfazer', msgId: 'p2' });
+  confere('desfazer remove a série inteira', todosL().filter(l => l.serie).length === 0, d.dados && d.dados.resposta);
+  m = R('agente_mensagem', A, { texto: 'Curso 1.000 em 3x em ' + catNome, msgId: 'p3' });
+  if (/categoria/i.test(m.dados.resposta)) m = R('agente_mensagem', A, { texto: catNome, msgId: 'p3b' });
+  const s3 = todosL().filter(l => l.serie);
+  confere('1.000 em 3x grava 333,34 + 333,33 + 333,33 (soma exata)', s3.length === 3 && Math.round(s3.reduce((a, l) => a + l.valor, 0) * 100) === 100000 && s3.map(l => l.valor).sort().join() === '333.33,333.33,333.34', s3.map(l => l.valor));
+  R('agente_mensagem', A, { texto: 'excluir parcelas do curso', msgId: 'p4' });
+  const e = R('agente_mensagem', A, { texto: 'sim', msgId: 'p5' });
+  confere('excluir parcelamento (com confirmação) apaga a série toda', todosL().filter(l => l.serie).length === 0, e.dados && e.dados.resposta);
+  R('agente_mensagem', A, { texto: 'desfazer', msgId: 'p6' });
+  confere('desfazer a exclusão restaura as 3 parcelas com a série', todosL().filter(l => l.serie).length === 3);
+  const rep = R('agente_mensagem', A, { texto: 'Curso 1.000 em 3x em ' + catNome, msgId: 'p3' });
+  confere('mesma mensagem reenviada (msgId) não duplica parcelas', todosL().filter(l => l.serie).length === 3);
+}
 const x = resultado(); console.log('\n' + x.ok + ' ok, ' + x.falhas + ' falha(s)'); process.exit(x.falhas ? 1 : 0);

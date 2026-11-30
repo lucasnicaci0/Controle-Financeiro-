@@ -655,7 +655,7 @@ function demo(acao, d) {
   const movs = () => D.lanc;
   const doMes = m => movs().filter(l => l.data.slice(0, 7) === m);
   const tot = (a, t) => Math.round(a.filter(l => l.tipo === t).reduce((s, l) => s + l.valor, 0) * 100) / 100;
-  const saldos = () => D.contas.map(c => ({ ...c, saldo: Math.round(movs().filter(l => l.contaId === c.id).reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), c.saldoInicial) * 100) / 100 }));
+  const saldos = () => D.contas.map(c => ({ ...c, saldo: Math.round(movs().filter(l => l.contaId === c.id && !(l.serie && l.data > hojeISO())).reduce((s, l) => s + (l.tipo === 'receita' ? l.valor : -l.valor), c.saldoInicial) * 100) / 100 }));
   const resumo = m => {
     const a = doMes(m), gasto = {};
     a.filter(l => l.tipo === 'despesa').forEach(l => { gasto[l.categoriaId] = (gasto[l.categoriaId] || 0) + l.valor; });
