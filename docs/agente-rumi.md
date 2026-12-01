@@ -49,6 +49,14 @@ Mensagens com `4x de 350`, `4 parcelas de 350`, `1.400 em 4x`, `parcelado em 3x`
 - **Desfazer/excluir:** "desfazer" remove a série inteira; "excluir parcelas da geladeira" pede confirmação e apaga todas (também desfazível). Limite de 48 parcelas; 1x é à vista.
 - Testes: `teste_parcelas.js` (núcleo) e `teste_gs9.js` (persistência/saldo/desfazer).
 
+## Interpretador v2.0 (fail-closed)
+Regra: na dúvida, **perguntar ou não fazer**; o Rumi nunca lança por "achismo".
+- **Vetos:** negação ("não/nunca/jamais gastei…"), verbo no futuro ("vou/preciso pagar…", "vence", "amanhã") e recorrência ("todo mês…", "mensal") **nunca** viram lançamento realizado. Futuro e recorrência oferecem abrir a Agenda.
+- **Valores:** `50.00` e `12.5` são decimais; `3,000` pede confirmação; `1,250.90`, `2 mi`, `meio mil`, `rs3`, `1,5 mil` são lidos. Valores em centavos inteiros nas somas e parcelas; parcela menor que R$ 0,01 é recusada.
+- **Datas:** `30/02`, `31/04`, `15/13` são recusadas ("essa data não existe"); `dia 5` quando o dia ainda não chegou neste mês pergunta se é do mês anterior.
+- **Intenções:** "como estou/tô" → panorama; "quanto falta pra meta" → progresso (não cria meta); "exclui o último" → desfaz o último grupo do estado (nunca por busca solta); "paguei a fatura" e "transferi X da A pra B" **não** viram despesa/receita (evita dupla contagem) e explicam que ainda não são registradas pelo chat.
+- **Versão:** `INTERPRETADOR_VERSION` em `agente_core.js`. Testes: `teste_nlu_golden.js` (golden + propriedades: determinismo, soma das parcelas em centavos, negação/futuro nunca lançam).
+
 ## Memória e aprendizado (sem treinar modelo)
 O Rumi guarda, por usuário: como você chama cada gasto (“mercadinho” → Mercado), conta padrão, apelido. Aprende ao registrar, ao ser corrigido (“não, é lazer”) e ao ser ensinado (“quando eu disser pastelaria, é Restaurantes”). Tudo pode ser editado ou apagado em *O que o Rumi aprendeu*, e a memória pode ser desligada.
 

@@ -20,7 +20,7 @@
  * o que facilita trocar a planilha por outro banco no futuro.
  */
 
-var VERSAO = '1.8.1';
+var VERSAO = '1.8.2';
 
 var CONFIG = {
   CLIENT_ID: 'COLE_AQUI_O_ID_DO_CLIENTE_OAUTH',
@@ -1554,6 +1554,7 @@ LEITURAS.of_status = 1;
  * js/servicos/agente-core.js por apps-script/montar.js — edite SOMENTE aqui.
  */
 var AG_NOME = 'Rumi';
+var INTERPRETADOR_VERSION = '2.0.0';
 
 function agNorm(s) { return String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9$%,.\/\s+-]/g, ' ').replace(/\s+/g, ' ').trim(); }
 function agBrl(n) { var neg = n < 0, p = Math.abs(Number(n) || 0).toFixed(2).split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, '.'); return (neg ? '-' : '') + 'R$ ' + p[0] + ',' + p[1]; }
@@ -1577,7 +1578,7 @@ function agDist1(a, b) {   // distância de edição ≤ 1 (erro de digitação)
 
 /* ---------- números por extenso e valores ---------- */
 var AG_UNID = { zero: 0, um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12, treze: 13, catorze: 14, quatorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, duzentos: 200, trezentos: 300, quatrocentos: 400, quinhentos: 500, seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900 };
-var AG_MULT = { mil: 1000, k: 1000, milhao: 1000000, milhoes: 1000000 };
+var AG_MULT = { mi: 1000000,  mil: 1000, k: 1000, milhao: 1000000, milhoes: 1000000 };
 var AG_VALOR_MAX = 1000000000;
 function agPorExtenso(tokens) {   // tokens normalizados -> [{valor, de, ate}] (sequências de palavras numéricas)
   var out = [], i = 0;
@@ -1599,16 +1600,17 @@ function agPorExtenso(tokens) {   // tokens normalizados -> [{valor, de, ate}] (
   }
   return out;
 }
-var AG_MOEDA_PAL = /^(reais|real|conto|contos|pila|pilas|paus|pau|r\$)$/;
+var AG_MOEDA_PAL = /^(reais|real|conto|contos|pila|pilas|paus|pau|r\$|rs)$/;
 // Um token numérico (sem R$ nem sinal) no padrão brasileiro -> { v, amb, motivo, suf } ou null. Nunca devolve valor "padrão".
 function agNumTok(s) {
   var m, r;
-  if ((m = s.match(/^(\d+(?:[.,]\d+)?)(k|mil|milhao|milhoes)$/))) { r = agNumTok(m[1]); return r && r.v > 0 ? { v: r.v * AG_MULT[m[2]], suf: true } : null; }   // 3k · 2,5k · 3mil
+  if ((m = s.match(/^(\d+(?:[.,]\d+)?)(k|mil|mi|milhao|milhoes)$/))) { r = agNumTok(m[1]); return r && r.v > 0 ? { v: r.v * AG_MULT[m[2]], suf: true } : null; }   // 3k · 2,5k · 3mil
   if (/^\d{1,3}(\.\d{3})+,\d{1,2}$/.test(s)) return { v: parseFloat(s.replace(/\./g, '').replace(',', '.')) };   // 2.500,50
   if (/^\d{1,3}(\.\d{3})+$/.test(s)) return { v: parseInt(s.replace(/\./g, ''), 10) };                           // 3.000
   if (/^\d+,\d{1,2}$/.test(s)) return { v: parseFloat(s.replace(',', '.')) };                                      // 12,5
   if (/^\d+,\d{3}$/.test(s)) return { v: parseInt(s.replace(',', ''), 10), amb: true, motivo: 'a vírgula em "' + s + '" pode ser separador de milhar ou decimal' };
-  if (/^\d+\.\d{1,2}$/.test(s)) return { v: parseFloat(s), amb: true, motivo: 'o ponto em "' + s + '" pode ser decimal' };
+  if (/^\d{1,3}(,\d{3})+\.\d{1,2}$/.test(s)) return { v: parseFloat(s.replace(/,/g, '')) };                        // 1,250.90 (formato US: o último separador é o decimal)
+  if (/^\d+\.\d{1,2}$/.test(s)) return { v: parseFloat(s) };                                                       // 50.00 · 12.5 (um separador com 1-2 dígitos depois = decimal)
   if (/^\d+$/.test(s)) return { v: parseInt(s, 10) };                                                              // 3000
   return null;
 }
@@ -1619,8 +1621,9 @@ function agValor(tokens, ignorar) {
   for (i = 0; i < n; i++) {
     if (ign[i]) continue;
     var t = tokens[i], marc = false, sinal = '', de = i;
-    if (t === 'r$') { if (tokens[i + 1] && /^[+-]?\d/.test(tokens[i + 1]) && !ign[i + 1]) { marc = true; de = i; i++; t = tokens[i]; } else continue; }
-    var m = t.match(/^([+-]?)(r\$)?(.+)$/); if (!m) continue;
+    if (t === 'meio' && (tokens[i + 1] === 'mil' || tokens[i + 1] === 'milhao') && !ign[i + 1]) { cand.push({ valor: tokens[i + 1] === 'mil' ? 500 : 500000, de: i, ate: i + 1, marc: false, sinal: '', ambiguo: false, motivo: '' }); i++; continue; }
+    if (t === 'r$' || t === 'rs') { if (tokens[i + 1] && /^[+-]?\d/.test(tokens[i + 1]) && !ign[i + 1]) { marc = true; de = i; i++; t = tokens[i]; } else continue; }
+    var m = t.match(/^([+-]?)(r\$|rs(?=\d))?(.+)$/); if (!m) continue;
     sinal = m[1]; if (m[2]) marc = true;
     var nt = agNumTok(m[3]); if (!nt) continue;
     var v = nt.v, ate = i, amb = !!nt.amb, motivo = nt.motivo || '';
@@ -1673,7 +1676,7 @@ var AG_DIAS_SEM = { domingo: 0, segunda: 1, terca: 2, quarta: 3, quinta: 4, sext
 var AG_MESES = { janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6, julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12 };
 // { data, explicita, usados:[índices] }
 function agData(tokens, hoje) {
-  var usados = [], data = hoje, expl = false;
+  var usados = [], data = hoje, expl = false, invalida = '', ambigua = '';
   for (var i = 0; i < tokens.length; i++) {
     var t = tokens[i], m;
     if (t === 'hoje') { usados.push(i); expl = true; data = hoje; }
@@ -1681,17 +1684,19 @@ function agData(tokens, hoje) {
     else if (t === 'anteontem') { usados.push(i); expl = true; data = agSomaDias(hoje, -2); }
     else if ((m = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/))) {
       var a = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : Number(hoje.slice(0, 4)), mm = Number(m[2]), dd = Number(m[1]);
-      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) { var iso = a + '-' + agArr2(mm) + '-' + agArr2(dd); if (!m[3] && iso > hoje) iso = (a - 1) + iso.slice(4); data = iso; usados.push(i); expl = true; }
+      if (!(mm >= 1 && mm <= 12 && dd >= 1 && dd <= agDiasNoMes(a + '-' + agArr2(mm)))) { invalida = m[0]; usados.push(i); expl = true; }
+      else if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) { var iso = a + '-' + agArr2(mm) + '-' + agArr2(dd); if (!m[3] && iso > hoje) iso = (a - 1) + iso.slice(4); data = iso; usados.push(i); expl = true; }
     } else if (t === 'dia' && tokens[i + 1] && /^\d{1,2}$/.test(tokens[i + 1])) {
       var d2 = Number(tokens[i + 1]), ym = hoje.slice(0, 7);
-      if (d2 >= 1 && d2 <= 31) { if (agArr2(d2) > hoje.slice(8, 10)) ym = agMesAnt(ym); if (d2 > agDiasNoMes(ym)) d2 = agDiasNoMes(ym); data = ym + '-' + agArr2(d2); usados.push(i, i + 1); expl = true; }
+      if (d2 >= 1 && d2 <= 31) { var futuroDia = agArr2(d2) > hoje.slice(8, 10); if (futuroDia) ym = agMesAnt(ym); if (d2 > agDiasNoMes(ym)) invalida = 'dia ' + d2; else { data = ym + '-' + agArr2(d2); if (futuroDia) ambigua = data; } usados.push(i, i + 1); expl = true; }
+      else { invalida = 'dia ' + d2; usados.push(i, i + 1); expl = true; }
     } else if (AG_DIAS_SEM[t] !== undefined || AG_DIAS_SEM[t.replace(/-feira$/, '')] !== undefined) {
       var alvo = AG_DIAS_SEM[t] !== undefined ? AG_DIAS_SEM[t] : AG_DIAS_SEM[t.replace(/-feira$/, '')], dif = (agDiaSemana(hoje) - alvo + 7) % 7;
       data = agSomaDias(hoje, -(dif === 0 ? 7 : dif)); usados.push(i); expl = true;
       if (tokens[i + 1] === 'passada' || tokens[i + 1] === 'passado') usados.push(i + 1);
     }
   }
-  return { data: data, explicita: expl, usados: usados };
+  return { data: data, explicita: expl, usados: usados, invalida: invalida, ambigua: ambigua };
 }
 // { de, ate, rotulo, explicito }
 function agPeriodo(texto, hoje) {
@@ -1807,7 +1812,7 @@ function agParseLancamento(texto, dados) {
   var conta = agContaDe(tk, dados);
   // tira o nome da conta da descrição
   if (conta && conta.explicita) { var nc = agNorm(conta.conta.nome).split(' '); restoN = restoN.filter(function (x) { return nc.indexOf(x) < 0; }); resto = resto.filter(function (x) { return nc.indexOf(agNorm(x)) < 0; }); desc = resto.join(' '); }
-  return { tipo: tipo, valor: v ? v.valor : null, valorAmbiguo: !!(v && v.ambiguo), motivoValor: v ? v.motivo : '', data: d.data, dataExplicita: d.explicita, descricao: agCap(desc), tokensDesc: restoN, categoria: cat, conta: conta, temVerbo: verbo !== null, ntk: tk.length };
+  return { tipo: tipo, valor: v ? v.valor : null, valorAmbiguo: !!(v && v.ambiguo), motivoValor: v ? v.motivo : '', data: d.data, dataExplicita: d.explicita, dataInvalida: d.invalida, dataAmbigua: d.ambigua, descricao: agCap(desc), tokensDesc: restoN, categoria: cat, conta: conta, temVerbo: verbo !== null, ntk: tk.length };
 }
 
 /* ---------- consulta de lançamentos ---------- */
@@ -2122,7 +2127,9 @@ function agValoresParcelas(valor, n, modo) {
 function agDataCompleta(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : ''; }
 // monta as N ações de lançamento + a resposta ao usuário
 function agMontaParcelamento(par, lan, descBase, tokensDesc, catNome, dados, extraTxt) {
-  var vp = agValoresParcelas(lan.valor, par.n, par.modo), ini = agDataInicioParcelas(par, lan.data, dados.hoje), acoes = [], i, linhas = [];
+  var vp = agValoresParcelas(lan.valor, par.n, par.modo);
+  if (vp.valores.some(function (x) { return !(x >= 0.01); })) return { acoes: [], resposta: 'O valor é pequeno demais para dividir em ' + par.n + ' parcelas (cada uma precisa ter ao menos R$ 0,01). Nada foi lançado.' };
+  var _vp = vp, ini = agDataInicioParcelas(par, lan.data, dados.hoje), acoes = [], i, linhas = [];
   for (i = 0; i < par.n; i++) {
     var dt = agSomaMes(ini, i), d = { tipo: lan.tipo, valor: vp.valores[i], data: dt, contaId: lan.contaId, categoriaId: lan.categoriaId, descricao: descBase + ' (' + (i + 1) + '/' + par.n + ')', parcela: (i + 1) + '/' + par.n };
     acoes.push({ op: 'lancar', dados: d, ultimo: i === par.n - 1 ? { descricao: descBase + ' (' + par.n + '/' + par.n + ')', chaveDesc: (tokensDesc || []).slice(0, 3).join(' '), resumo: 'parcelamento de ' + agBrl(vp.total) + ' em ' + par.n + 'x' } : undefined });
@@ -2160,6 +2167,10 @@ function agTurno(estado, texto, dados) {
       if (sn === 'nao') { estado.pendente = null; return finaliza('Tudo bem, não fiz nada.', 'ok', AG_SUGESTOES); }
       estado.pendente = null;   // outra frase: descarta a pendência e trata como comando novo
       out.aviso = 'Descartei a confirmação anterior.';
+    } else if (p.tipo === 'confirmar_data') {
+      var sd = agSimNao(t); estado.pendente = null;
+      if (sd === 'sim') return agTurno(estado, p.texto, Object.assign({}, dados, { dataConfirmada: p.data }));
+      if (sd === 'nao') return finaliza('Ok, não registrei nada. Diga a data completa, por exemplo "gastei 40 no mercado 05/11".', 'ok', AG_SUGESTOES);
     } else if (p.tipo === 'confirmar_valor') {
       var sv = agSimNao(t); estado.pendente = null;
       if (sv === 'sim') return agTurno(estado, p.texto, Object.assign({}, dados, { valorConfirmado: p.valor }));
@@ -2176,7 +2187,7 @@ function agTurno(estado, texto, dados) {
   if (/^(obrigad|valeu|brigad|thanks|show|legal|perfeito|top|boa|massa)/.test(t) && tk.length <= 4) return finaliza('Por nada' + chamado + '! Estou por aqui.', 'ok');
   if (/^(ajuda|help|o que voce faz|o que voce sabe fazer|comandos|como funciona|menu)/.test(t) || /o que (voce|vc) (faz|pode)/.test(t)) return finaliza(agAjuda(dados.apelido), 'ok', AG_SUGESTOES);
   var m;
-  if (/^(desfaz|desfazer|desfaca|volta|voltar|cancela o ultimo|apaga o ultimo|errei)/.test(t) || /^(desfa[cz]|anula)/.test(t)) {
+  if (/^(desfaz|desfazer|desfaca|volta|voltar|cancela o ultimo|apaga o ultimo|errei)/.test(t) || /^(exclui|exclua|excluir|remove|remova|remover|deleta|delete|apague|apaga|tira|tire) (o |a )?(ultim[oa])( (lancamento|gasto|compra|despesa|receita|registro))?$/.test(t) || /^(desfa[cz]|anula)/.test(t)) {
     if (!estado.ultimo || !estado.ultimo.auditId) return finaliza('Não encontrei nada recente para desfazer. Se quiser, apague um lançamento específico dizendo "apague o lançamento de ..."; eu peço confirmação.', 'problema');
     if (!perm.editar && !perm.excluir && !perm.criar) return finaliza('Você desativou minhas permissões de alteração.', 'problema');
     out.acoes = [{ op: 'desfazer', auditId: estado.ultimo.auditId }]; var desfeito = estado.ultimo; estado.ultimo = null;
@@ -2238,6 +2249,13 @@ function agTurno(estado, texto, dados) {
     return finaliza('Encontrei ' + inc.length + ' ponto(s) para você conferir (são só indícios; você decide o que está certo):\n' + inc.map(function (x) { return '• ' + x.txt; }).join('\n') + '\nPara corrigir, diga por exemplo "altere o valor do mercado para 80" ou "apague o lançamento do almoço" (eu peço sua confirmação).', 'analisando');
   }
   /* 2c) consultas ao app: metas, limites, contas, categorias, agenda */
+  if (/\bquanto (falta|faltam|resta|ainda falta)\b.*\bmeta/.test(t) || /\bfalta quanto\b.*\bmeta/.test(t)) {
+    var msM = (dados.metas || []), palM = tk.filter(function (w) { return w.length > 2 && !AG_STOP[w] && ['quanto', 'falta', 'faltam', 'resta', 'ainda', 'meta', 'metas', 'pra', 'para'].indexOf(w) < 0; });
+    var fm = palM.length ? msM.filter(function (x) { var n = agNorm(x.nome); return palM.some(function (w) { return n.indexOf(w) >= 0; }); }) : msM;
+    if (!msM.length) return finaliza('Você ainda não tem metas. Diga "criar meta Viagem de 5 mil" ou abra Metas.', 'ok');
+    if (!fm.length) return finaliza('Não achei uma meta com esse nome. Suas metas: ' + msM.map(function (x) { return x.nome; }).join(', ') + '.', 'problema');
+    return finaliza(fm.slice(0, 6).map(function (x) { var falta = Math.max(0, Math.round((x.valorAlvo - x.valorAtual) * 100) / 100), pc = x.valorAlvo ? Math.round(x.valorAtual / x.valorAlvo * 100) : 0; return x.nome + ': faltam ' + agBrl(falta) + ' (' + pc + '% de ' + agBrl(x.valorAlvo) + ').'; }).join('\n'), 'analisando');
+  }
   if (/\b(minhas?|meus?|quais|como estao|como esta|ver)\b.*\bmetas?\b|\bmetas?\b.*(andamento|progresso|quanto falta)/.test(t) && !/crie|criar|nova|cadastr|adicion/.test(t)) return finaliza(agMetasTxt(dados), 'analisando');
   if (/\b(meus?|quais|como estao|ver)\b.*\blimites?\b/.test(t) && !/crie|criar|novo/.test(t)) { var lm = dados.limites || []; return finaliza(lm.length ? 'Seus limites neste mês:\n' + lm.slice(0, 8).map(function (x) { return '• ' + x.nome + ': ' + agBrl(x.gasto || 0) + ' de ' + agBrl(x.limite || 0) + (x.pct !== undefined ? ' (' + x.pct + '%)' : ''); }).join('\n') : 'Você ainda não definiu limites. Abra Limites para criar o primeiro.', 'analisando', lm.length ? [] : ['Abrir Limites']); }
   if (/\b(minhas|quais|listar|liste)\b.*\bcontas\b|\bcontas (que )?(eu )?tenho\b/.test(t) && !/\d|compr|pagar|comprometer/.test(t)) return finaliza((dados.contas || []).length ? 'Suas contas:\n' + dados.contas.map(function (c) { return '• ' + c.nome + ' (' + c.tipo + '): ' + agBrl(c.saldo); }).join('\n') : 'Você ainda não tem contas.', 'analisando');
@@ -2271,7 +2289,7 @@ function agTurno(estado, texto, dados) {
   /* 3) Modo Contador */
   var foco = null;
   if (/modo contador|relatorio|analise completa|diagnostico|me de um panorama|resumo financeiro/.test(t)) foco = 'relatorio';
-  else if (/situacao (financeira|das minhas financas)|como (estao|esta) (minhas|as minhas|minha|a minha) (financas|situacao|vida financeira)|como estou (de dinheiro|financeiramente)|minhas financas/.test(t)) foco = 'situacao';
+  else if (/^como (eu )?(estou|to|ando)( indo| hoje| agora| esse mes| neste mes)?$|situacao (financeira|das minhas financas)|como (estao|esta) (minhas|as minhas|minha|a minha) (financas|situacao|vida financeira)|como estou (de dinheiro|financeiramente)|minhas financas/.test(t)) foco = 'situacao';
   else if (/(gastando|gasto|gastei) mais (do )?que (ganho|recebo|recebi|ganhei)|gastando demais|no vermelho|fechando no negativo/.test(t)) foco = 'gastando_mais';
   else if (/quanto (eu )?(posso|dá pra|da pra|consigo) gastar|quanto (me )?(resta|sobra|falta)|quanto tenho (livre|disponivel|pra gastar)|posso gastar quanto/.test(t)) foco = 'quanto_posso';
   else if (/(consigo|posso|da pra|da para|cabe|dá pra) (comprar|pagar|gastar|parcelar)|compro algo|devo comprar/.test(t) && /\d|mil|reais|conto|cem|duzent|quinhent/.test(t)) foco = 'posso_comprar';
@@ -2363,11 +2381,36 @@ function agTurno(estado, texto, dados) {
     return agMontaAporte(out, estado, dados, va.valor, destino, origemT, agData(tk, dados.hoje).data);
   }
 
+  /* 6b) pagamento de fatura e transferência: não são despesa/receita nova (dupla contagem); ainda sem operação própria no servidor → fail-closed */
+  if (/\bfatura\b/.test(t) && /\b(paguei|pago|pagar|pagamento|quitei|quitar|quitacao)\b/.test(t)) {
+    out.abrir = { tela: 'cartoes', rotulo: 'Abrir Cartões', auto: false };
+    return finaliza('Pagamento de fatura não é uma despesa nova: as compras já foram lançadas no cartão, e lançar de novo contaria em dobro. Ainda não registro o pagamento de fatura pelo chat, então não lancei nada. Você acompanha a fatura em Cartões.', 'problema', ['Abrir Cartões']);
+  }
+  if (/\b(transferi|transferiu|transferir|transfiro|transferencia|transferindo)\b/.test(t)) {
+    var vtr = agValor(tk, []), ctr = agContaDe(tk, dados);
+    out.abrir = { tela: 'contas', rotulo: 'Abrir Contas', auto: false };
+    return finaliza('Entendi uma transferência' + (vtr ? ' de ' + agBrl(vtr.valor) : '') + ' entre contas. Transferência não é despesa nem receita e ainda não registro isso pelo chat, então não lancei nada (para não distorcer seus totais).', 'problema', ['Abrir Contas']);
+  }
   /* 7) lançamento (gastei / recebi / "almoço 45") */
   var PAR = agParseParcelas(orig);
   if (PAR && PAR.n > AG_PARC_MAX) return finaliza('Parcelamento em ' + PAR.n + 'x passa do limite de ' + AG_PARC_MAX + ' parcelas. Confira o número de parcelas.', 'problema');
   if (PAR && PAR.n < 1) PAR = null;
+  var temGasto = /\b(gast\w*|pagu\w*|pag[oa]r?|compr\w*|receb\w*|ganh\w*|vend\w*|deposit\w*|lanc\w*)\b/.test(t);
+  if (/\b(nao|nunca|jamais)\b(?:\s+\w+){0,2}\s+(gastei|paguei|comprei|recebi|ganhei|gasto|pago|compro|recebo|gastamos|pagamos|vendi|lancei)\b|\bsem (gastar|pagar|comprar)\b/.test(t)) {
+    return finaliza('Entendi que você NÃO fez esse gasto/recebimento, então nada foi lançado. Se quiser registrar algo, descreva sem negação, por exemplo "gastei 45 no almoço".', 'ok', AG_SUGESTOES);
+  }
+  if (temGasto && /\b(vou|vamos|irei|iremos|preciso|precisamos|precisarei|tenho que|temos que|tenho de|devo|pretendo|vai vencer|vence|vencem|amanha)\b/.test(t)) {
+    out.abrir = { tela: 'agenda', rotulo: 'Abrir Agenda', auto: false };
+    return finaliza('Isso soa como algo que ainda vai acontecer, então não lancei como realizado. Para não esquecer, agende na Agenda (contas a pagar e a receber). Quando pagar, me diga, por exemplo, "paguei 100 de luz".', 'ok', ['Abrir Agenda']);
+  }
+  if (!PAR && /\b(todo (o )?(mes|dia|ano)|toda (a )?semana|todas as semanas|todos os meses|mensal|mensalmente|semanal|semanalmente|anual|anualmente)\b/.test(t) && (temGasto || agValor(tk, []))) {
+    var semRec = orig.replace(/\b(todo (o )?(m[eê]s|dia|ano)|toda (a )?semana|todas as semanas|todos os meses|mensalmente|mensal|semanalmente|semanal|anualmente|anual)\b/ig, '').replace(/\s+/g, ' ').trim();
+    out.abrir = { tela: 'agenda', rotulo: 'Abrir Agenda', auto: false };
+    return finaliza('Isso parece um lançamento recorrente. Ainda não crio recorrências automáticas pelo chat, então não lancei nada. Posso registrar só o de agora (abaixo) ou você agenda na Agenda.', 'ok', [semRec.length > 3 ? semRec : 'Abrir Agenda', 'Abrir Agenda']);
+  }
   var L = agParseLancamento(PAR ? PAR.texto : orig, dados);
+  if (L.dataInvalida) return finaliza('Essa data não existe (' + L.dataInvalida + '). Confira e envie de novo, por exemplo "gastei 40 no mercado 28/02".', 'problema');
+  if (L.dataAmbigua && dados.dataConfirmada !== L.dataAmbigua && L.valor) { estado.pendente = { tipo: 'confirmar_data', texto: orig, data: L.dataAmbigua, expira: dados.expira }; return finaliza('O dia ' + Number(L.dataAmbigua.slice(8, 10)) + ' ainda não chegou neste mês. Você quis dizer ' + agDataCompleta(L.dataAmbigua) + '? (sim/não)', 'identificando', ['Sim', 'Não']); }
   if (PAR && !L.tipo && L.valor) L = agParseLancamento('gastei ' + PAR.texto, dados);   // compra parcelada sem verbo: assume despesa
   if (PAR && PAR.n === 1) PAR = null;   // "1x" é à vista
   var ehLanc = L.valor && (PAR || L.temVerbo || (L.tipo && L.ntk <= 7 && !/\?/.test(orig)) || /^[+-]/.test(tk[0] || ''));
@@ -2391,6 +2434,7 @@ function agTurno(estado, texto, dados) {
     var ap2 = L.tokensDesc.length && L.categoria.origem !== 'memoria' ? [{ tipo: 'desc', chave: L.tokensDesc.slice(0, 3).join(' '), conteudo: L.categoria.cat.nome }] : (L.tokensDesc.length ? [{ tipo: 'desc', chave: L.tokensDesc.slice(0, 3).join(' '), conteudo: L.categoria.cat.nome }] : []);
     if (PAR) {   // compra parcelada: uma ação de lançamento por parcela (mesmo grupo, desfazem juntas)
       var mp = agMontaParcelamento(PAR, lan, lan.descricao, L.tokensDesc, L.categoria.cat.nome, dados, (L.tipo === 'despesa' && !L.temVerbo ? 'Registrei como despesa.' : ''));
+      if (!mp.acoes.length) return finaliza(mp.resposta, 'problema');
       out.acoes = mp.acoes.concat(ap2.length ? [{ op: 'aprender', itens: ap2 }] : []);
       return finaliza(mp.resposta, 'confirmando');
     }
@@ -2466,7 +2510,7 @@ function agFechaLanc(s, cat, dados) {
   var conta = (dados.contas || []).filter(function (c) { return c.id === s.contaId; })[0] || (dados.contas || [])[0];
   var lan = { tipo: s.tipo, valor: s.valor, data: s.data, contaId: conta.id, categoriaId: cat.id, descricao: s.descricao || cat.nome };
   var chave = (s.tokensDesc || []).slice(0, 3).join(' ');
-  if (s.parcelas) { var mpp = agMontaParcelamento(s.parcelas, lan, lan.descricao, s.tokensDesc, cat.nome, dados, ''); if (chave) mpp.acoes.push({ op: 'aprender', itens: [{ tipo: 'desc', chave: chave, conteudo: cat.nome }] }); return { resposta: mpp.resposta, acoes: mpp.acoes, humor: 'confirmando' }; }
+  if (s.parcelas) { var mpp = agMontaParcelamento(s.parcelas, lan, lan.descricao, s.tokensDesc, cat.nome, dados, ''); if (!mpp.acoes.length) return { resposta: mpp.resposta, acoes: [], humor: 'problema' }; if (chave) mpp.acoes.push({ op: 'aprender', itens: [{ tipo: 'desc', chave: chave, conteudo: cat.nome }] }); return { resposta: mpp.resposta, acoes: mpp.acoes, humor: 'confirmando' }; }
   var acoes = [{ op: 'lancar', dados: lan, ultimo: { descricao: lan.descricao, chaveDesc: chave, resumo: (s.tipo === 'despesa' ? 'despesa' : 'receita') + ' de ' + agBrl(s.valor) } }];
   if (chave) acoes.push({ op: 'aprender', itens: [{ tipo: 'desc', chave: chave, conteudo: cat.nome }] });
   return { resposta: agRespostaLanc(lan, cat, conta) + (chave ? ' Vou lembrar que "' + chave + '" é ' + cat.nome + '.' : ''), acoes: acoes, humor: 'confirmando' };

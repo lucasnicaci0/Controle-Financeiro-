@@ -24,7 +24,7 @@ let r = T('recebi 500 de freela'); confere('receita com sinônimo', r.acoes.some
 r = T('gastei 10 ontem no mercado'); confere('data relativa (ontem)', r.acoes[0].dados.data === '2026-11-24');
 r = T('gastei 10 no mercado dia 3'); confere('data "dia 3"', r.acoes[0].dados.data === '2026-11-03', r.acoes[0] && r.acoes[0].dados);
 r = T('gastei 10 no mercado em 01/11'); confere('data dd/mm', r.acoes[0].dados.data === '2026-11-01');
-r = T('gastei 10 no mercado dia 30'); confere('dia 30 ainda não chegou: usa o mês anterior', r.acoes[0].dados.data === '2026-10-30');
+let rd30 = T('gastei 10 no mercado dia 30'); r = rd30; confere('dia 30 ainda não chegou: pergunta antes de gravar', r.acoes.length === 0 && /ainda não chegou/.test(r.resposta)); r = T('sim', null, rd30.estado); confere('confirmando, usa o mês anterior', r.acoes[0] && r.acoes[0].dados.data === '2026-10-30', r.acoes);
 r = T('gastei 10 no mercado 2027-01-01'); confere('não inventa data futura vinda de texto estranho', r.acoes.length === 0 || r.acoes[0].dados.data <= '2026-11-25');
 
 console.log('Não inventa dados');

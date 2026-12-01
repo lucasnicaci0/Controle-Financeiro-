@@ -11,7 +11,7 @@ console.log('Entradas inválidas nunca viram valor');
 ['', 'abc', 'R$', '1,2,3', '1.2.3', '3,0000', '1e3', 'mil mil', 'um dois três x'].forEach(e => { const r = C.parseValor(e); confere('"' + e + '" rejeitado (sem valor padrão)', !r.ok && Number.isNaN(r.valor), r); });
 confere('zero é reconhecido como zero (não vira 1)', C.parseValor('0').valor === 0 && C.parseValor('0,00').valor === 0);
 console.log('Ambiguidade');
-confere('"3,000" e "12.5" são ambíguos; "3.000" e "3k" não', C.parseValor('3,000').ambiguo && C.parseValor('12.5').ambiguo && !C.parseValor('3.000').ambiguo && !C.parseValor('3k').ambiguo && !C.parseValor('2.500,50').ambiguo);
+confere('"3,000" é ambíguo; "12.5", "3.000" e "3k" não (um separador com 1-2 dígitos é decimal)', C.parseValor('3,000').ambiguo && !C.parseValor('12.5').ambiguo && C.parseValor('12.5').valor === 12.5 && !C.parseValor('3.000').ambiguo && !C.parseValor('3k').ambiguo && !C.parseValor('2.500,50').ambiguo && C.parseValor('1,250.90').valor === 1250.9 && C.parseValor('2 mi').valor === 2000000 && C.parseValor('meio mil').valor === 500);
 
 console.log('Conversa: valor extraído = valor gravado');
 const cats = [['c1', 'Restaurantes', 'despesa'], ['c2', 'Mercado', 'despesa'], ['c5', 'Salário', 'receita']].map(a => ({ id: a[0], nome: a[1], tipo: a[2] }));

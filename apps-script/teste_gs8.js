@@ -24,7 +24,8 @@ confere('mesmo msgId: não duplica e devolve a mesma resposta', r.dados.repetida
 r = M(A, 'Recebi R$ 2.800 de salário.');
 confere('receita registrada em Salário', lancs(A).some(x => x.tipo === 'receita' && x.valor === 2800 && x.categoriaId === catId(A, 'Salário', 'receita')));
 r = M(A, 'Paguei R$ 120 de energia ontem');
-confere('despesa com data de ontem e categoria de consumo', lancs(A).some(x => x.valor === 120 && x.categoriaId === catId(A, 'Contas de consumo', 'despesa') && x.data < hoje));
+const mesOntem = new Date(Date.parse(hoje + 'T12:00:00Z') - 864e5).toISOString().slice(0, 7);   // no dia 1º, "ontem" cai no mês anterior
+confere('despesa com data de ontem e categoria de consumo', lancs(A).concat(R('listar_lancamentos', A, { mes: mesOntem }).dados).some(x => x.valor === 120 && x.categoriaId === catId(A, 'Contas de consumo', 'despesa') && x.data < hoje));
 r = M(A, 'Hoje gastei 80 reais abastecendo o carro.');
 confere('voz transcrita: combustível vira Transporte', lancs(A).some(x => x.valor === 80 && x.categoriaId === catId(A, 'Transporte', 'despesa')));
 const antes = lancs(A).length;
